@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Removedor de Silêncio de Áudio</title>
+    <style>
+        /* Estilos visuais para a interface */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f0f2f5;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .container {
+            background-color: #fff;
+            padding: 25px 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 650px;
+            text-align: center;
+            box-sizing: border-box; /* <-- ÚNICA ALTERAÇÃO PARA GARANTIR O ENCAIXE PERFEITO */
+        }
+        /* Esconde o container da aplicação por padrão */
+        #app-container {
+            display: none;
+        }
+        /* Estilo para a mensagem de erro */
+        #error-message {
+            padding: 40px;
+            text-align: center;
+        }
+        #error-message h2 { color: #dc2626; }
+        #error-message p { color: #555; font-size: 1.1rem; }
+
+        h1 { color: #1e3a8a; margin-bottom: 25px; }
+        .file-upload-container {
+            border: 2px dashed #ccc; padding: 30px; border-radius: 8px; margin-bottom: 20px;
+            cursor: pointer; transition: background-color 0.3s, border-color 0.3s;
+        }
+        .file-upload-container:hover { background-color: #f8f9fa; border-color: #1e3a8a; }
+        .drag-over { background-color: #eef2ff !important; border-color: #4338ca !important; }
+        #audio-input { display: none; }
+        #file-name { margin-top: 15px; font-style: italic; color: #555; word-break: break-all; }
+        .volume-info {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px; margin-bottom: 25px; text-align: left;
+        }
+        .info-box {
+            background-color: #eef2ff; padding: 15px; border-radius: 8px; border-left: 5px solid #4338ca;
+        }
+        .info-box h3 { margin: 0 0 5px 0; font-size: 1rem; }
+        .info-box p { margin: 0; font-size: 1.2rem; font-weight: bold; color: #4338ca; }
+        .controls, .output { margin-top: 20px; text-align: left; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+        .button-group { display: flex; gap: 15px; margin-top: 25px; }
+        button {
+            flex-grow: 1; padding: 12px 20px; font-size: 1rem; font-weight: bold;
+            border: none; border-radius: 6px; cursor: pointer; transition: background-color 0.3s, transform 0.2s;
+        }
+        #analyze-button { background-color: #3b82f6; color: white; }
+        #remove-button { background-color: #16a34a; color: white; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        button:not(:disabled):hover { transform: translateY(-2px); }
+        audio { width: 100%; margin-top: 10px; }
+        #status { margin-top: 20px; font-weight: bold; color: #1e3a8a; min-height: 22px; }
+        #download-container { margin-top: 20px; min-height: 50px; }
+        #download-link {
+            display: inline-block; margin-top: 15px; padding: 10px 20px; background-color: #4f46e5;
+            color: white; text-decoration: none; border-radius: 5px; font-weight: bold; transition: background-color 0.3s;
+        }
+        #download-link:hover { background-color: #4338ca; }
+    </style>
+</head>
+<body>
+    
+    <!-- Container principal que será mostrado ou escondido -->
+    <div id="app-container">
+        <div class="container">
+            <h1>Removedor de Silêncio de Áudio</h1>
+
+            <div class="file-upload-container" id="upload-area">
+                <label for="audio-input">Clique ou arraste um arquivo de áudio aqui</label>
+                <p>(Formatos suportados: WAV, MP3, OGG, M4A e FLAC)</p>
+                <p id="file-name">Nenhum arquivo selecionado</p>
+            </div>
+            <input type="file" id="audio-input" accept="audio/*">
+
+            <div class="volume-info">
+                <div class="info-box"><h3>Volume Mais Alto</h3><p id="volume-max">- dB</p></div>
+                <div class="info-box"><h3>Volume Mais Baixo</h3><p id="volume-min">- dB</p></div>
+                <div class="info-box"><h3>Volume Médio</h3><p id="volume-avg">- dB</p></div>
+            </div>
+
+            <div class="controls">
+                <label for="threshold-slider">Remover do volume <span id="threshold-value">-40 dB</span> para baixo</label>
+                <input type="range" id="threshold-slider" min="-90" max="0" value="-40" disabled>
+            </div>
+
+            <div class="button-group">
+                <button id="analyze-button" disabled>1. Analisar Áudio</button>
+                <button id="remove-button" disabled>2. Remover Silêncio</button>
+            </div>
+            
+            <p id="status"></p>
+
+            <div class="output">
+                <label>Áudio Original:</label>
+                <audio id="original-player" controls></audio>
+                <label>Áudio Processado:</label>
+                <audio id="processed-player" controls></audio>
+                <div id="download-container"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mensagem de erro para acesso não autorizado -->
+    <div id="error-message">
+        <div class="container">
+            <h2>Acesso Negado</h2>
+            <p>Esta ferramenta só pode ser utilizada diretamente no blog Omni Holo Panto.</p>
+            <p>Por favor, acesse o conteúdo através do site oficial.</p>
+        </div>
+    </div>
+
+
+    <script>
+        // --- SCRIPT DE BLOQUEIO DE ACESSO ---
+        (function() {
+            // URL do seu blog configurada
+            const allowedOrigins = [
+                "https://omniholopanto.blogspot.com"
+            ];
+
+            const appContainer = document.getElementById('app-container');
+            const errorMessage = document.getElementById('error-message');
+            let isAllowed = false;
+
+            try {
+                // Verifica se está dentro de um iframe
+                const inIframe = window.self !== window.top;
+
+                if (inIframe) {
+                    // Se está em um iframe, verifica a origem do site "pai"
+                    const parentOrigin = document.referrer ? new URL(document.referrer).origin : null;
+                    if (parentOrigin && allowedOrigins.includes(parentOrigin)) {
+                        isAllowed = true;
+                    }
+                }
+            } catch (e) {
+                console.warn("Security error checking frame, relying on referrer.", e);
+            }
+            
+            if (isAllowed) {
+                appContainer.style.display = 'block';
+                errorMessage.style.display = 'none';
+            } else {
+                appContainer.style.display = 'none';
+                errorMessage.style.display = 'block';
+                // Impede a execução do restante do script se o acesso não for permitido
+                throw new Error("Acesso não autorizado. A ferramenta foi bloqueada.");
+            }
+        })();
+
+
+        // --- SCRIPT PRINCIPAL DA APLICAÇÃO ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // O restante do seu código JavaScript vai aqui, sem NENHUMA alteração.
+            const audioInput = document.getElementById('audio-input');
+            const uploadArea = document.getElementById('upload-area');
+            const fileNameDisplay = document.getElementById('file-name');
+            const analyzeButton = document.getElementById('analyze-button');
+            const removeButton = document.getElementById('remove-button');
+            const thresholdSlider = document.getElementById('threshold-slider');
+            const thresholdValueDisplay = document.getElementById('threshold-value');
+            const originalPlayer = document.getElementById('original-player');
+            const processedPlayer = document.getElementById('processed-player');
+            const downloadContainer = document.getElementById('download-container');
+            const statusDisplay = document.getElementById('status');
+            const volMaxDisplay = document.getElementById('volume-max');
+            const volMinDisplay = document.getElementById('volume-min');
+            const volAvgDisplay = document.getElementById('volume-avg');
+
+            let audioContext;
+            let originalBuffer;
+
+            const initAudioContext = () => {
+                if (!audioContext) {
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            };
+            
+            uploadArea.addEventListener('click', () => audioInput.click());
+            audioInput.addEventListener('change', (event) => {
+                if(event.target.files.length > 0) {
+                    processFile(event.target.files[0]);
+                }
+            });
+
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                uploadArea.addEventListener(eventName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }, false);
+            });
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                uploadArea.addEventListener(eventName, () => {
+                    uploadArea.classList.add('drag-over');
+                }, false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                uploadArea.addEventListener(eventName, () => {
+                    uploadArea.classList.remove('drag-over');
+                }, false);
+            });
+
+            uploadArea.addEventListener('drop', (e) => {
+                if (e.dataTransfer.files.length > 0) {
+                    processFile(e.dataTransfer.files[0]);
+                }
+            }, false);
+
+            function processFile(file) {
+                if (!file || !file.type.startsWith('audio/')) {
+                    statusDisplay.textContent = 'Arquivo inválido. Por favor, selecione um arquivo de áudio.';
+                    return;
+                }
+                resetUI();
+                initAudioContext();
+                fileNameDisplay.textContent = file.name;
+                statusDisplay.textContent = 'Carregando e decodificando áudio...';
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    audioContext.decodeAudioData(e.target.result, (buffer) => {
+                        originalBuffer = buffer;
+                        originalPlayer.src = URL.createObjectURL(file);
+                        updateUIState('file-loaded');
+                        statusDisplay.textContent = 'Áudio carregado! Clique em "Analisar".';
+                    }).catch(error => {
+                        statusDisplay.textContent = 'Erro ao decodificar o arquivo de áudio.';
+                        console.error('Decode Error:', error);
+                        updateUIState('initial');
+                    });
+                };
+                reader.readAsArrayBuffer(file);
+            }
+
+            thresholdSlider.addEventListener('input', () => {
+                thresholdValueDisplay.textContent = `${thresholdSlider.value} dB`;
+            });
+            analyzeButton.addEventListener('click', analyzeAudio);
+            removeButton.addEventListener('click', removeSilence);
+
+            function analyzeAudio() {
+                if (!originalBuffer) return;
+                statusDisplay.textContent = 'Analisando volume...';
+                
+                setTimeout(() => {
+                    const data = originalBuffer.getChannelData(0);
+                    let maxAmp = 0, minAmp = 1, sumAmp = 0;
+                    for (let i = 0; i < data.length; i++) {
+                        const amp = Math.abs(data[i]);
+                        if (amp > maxAmp) maxAmp = amp;
+                        if (amp < minAmp && amp > 0) minAmp = amp;
+                        sumAmp += amp;
+                    }
+
+                    const ampToDb = (amp) => amp > 0 ? (20 * Math.log10(amp)).toFixed(1) : '-∞';
+                    volMaxDisplay.textContent = `${ampToDb(maxAmp)} dB`;
+                    volMinDisplay.textContent = `${ampToDb(minAmp)} dB`;
+                    volAvgDisplay.textContent = `${ampToDb(sumAmp / data.length)} dB`;
+
+                    updateUIState('analyzed');
+                    statusDisplay.textContent = 'Análise concluída! Ajuste o limiar e remova o silêncio.';
+                }, 50);
+            }
+
+            function removeSilence() {
+                if (!originalBuffer) return;
+                statusDisplay.textContent = 'Processando e removendo silêncio...';
+                updateUIState('processing');
+
+                setTimeout(() => {
+                    const thresholdDB = parseFloat(thresholdSlider.value);
+                    const thresholdAmp = Math.pow(10, thresholdDB / 20);
+                    const { sampleRate, numberOfChannels } = originalBuffer;
+
+                    const soundChunks = [];
+                    const chunkDuration = 0.05;
+                    const chunkSize = Math.floor(sampleRate * chunkDuration);
+                    let totalLength = 0;
+
+                    for (let i = 0; i < originalBuffer.length; i += chunkSize) {
+                        const chunkEnd = Math.min(i + chunkSize, originalBuffer.length);
+                        let isLoudEnough = false;
+                        for (let channel = 0; channel < numberOfChannels; channel++) {
+                            const data = originalBuffer.getChannelData(channel);
+                            for (let j = i; j < chunkEnd; j++) {
+                                if (Math.abs(data[j]) > thresholdAmp) {
+                                    isLoudEnough = true; break;
+                                }
+                            }
+                            if (isLoudEnough) break;
+                        }
+                        
+                        if (isLoudEnough) {
+                            soundChunks.push({ start: i, end: chunkEnd });
+                            totalLength += (chunkEnd - i);
+                        }
+                    }
+
+                    if (totalLength === 0) {
+                        statusDisplay.textContent = 'Nenhum áudio encontrado acima do limiar. Tente um valor mais baixo.';
+                        updateUIState('analyzed');
+                        return;
+                    }
+
+                    const newBuffer = audioContext.createBuffer(numberOfChannels, totalLength, sampleRate);
+                    let offset = 0;
+                    for (let channel = 0; channel < numberOfChannels; channel++) {
+                        const originalData = originalBuffer.getChannelData(channel);
+                        const newData = newBuffer.getChannelData(channel);
+                        offset = 0;
+                        for (const chunk of soundChunks) {
+                            const chunkData = originalData.subarray(chunk.start, chunk.end);
+                            newData.set(chunkData, offset);
+                            offset += chunkData.length;
+                        }
+                    }
+
+                    const wavBlob = bufferToWav(newBuffer);
+                    const processedUrl = URL.createObjectURL(wavBlob);
+                    processedPlayer.src = processedUrl;
+                    createDownloadLink(wavBlob);
+                    statusDisplay.textContent = 'Processamento concluído!';
+                    updateUIState('processed');
+                }, 50);
+            }
+
+            function resetUI() {
+                updateUIState('initial');
+                fileNameDisplay.textContent = 'Nenhum arquivo selecionado';
+                volMaxDisplay.textContent = '- dB'; volMinDisplay.textContent = '- dB'; volAvgDisplay.textContent = '- dB';
+                originalPlayer.src = ''; processedPlayer.src = '';
+                downloadContainer.innerHTML = ''; statusDisplay.textContent = '';
+            }
+
+            function updateUIState(state) {
+                analyzeButton.disabled = state === 'initial' || state === 'processing';
+                removeButton.disabled = state !== 'analyzed' && state !== 'processed';
+                thresholdSlider.disabled = state !== 'analyzed' && state !== 'processed';
+            }
+
+            function createDownloadLink(blob) {
+                downloadContainer.innerHTML = '';
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.id = 'download-link';
+                link.href = url;
+                link.download = `processado_${fileNameDisplay.textContent.replace(/\.[^/.]+$/, "")}.wav`;
+                link.textContent = 'Baixar Áudio Processado (WAV)';
+                downloadContainer.appendChild(link);
+            }
+
+            function bufferToWav(buffer) {
+                function writeString(view, offset, string) { for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i)); }
+                const numChannels = buffer.numberOfChannels, sampleRate = buffer.sampleRate, format = 1, bitDepth = 16, numFrames = buffer.length;
+                const result = new ArrayBuffer(44 + numFrames * numChannels * (bitDepth / 8));
+                const view = new DataView(result);
+                writeString(view, 0, 'RIFF'); view.setUint32(4, 36 + result.byteLength - 44, true); writeString(view, 8, 'WAVE');
+                writeString(view, 12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, format, true);
+                view.setUint16(22, numChannels, true); view.setUint32(24, sampleRate, true);
+                view.setUint32(28, sampleRate * numChannels * (bitDepth / 8), true);
+                view.setUint16(32, numChannels * (bitDepth / 8), true); view.setUint16(34, bitDepth, true);
+                writeString(view, 36, 'data'); view.setUint32(40, result.byteLength - 44, true);
+                if (numChannels === 1) {
+                    const data = buffer.getChannelData(0); let offset = 44;
+                    for (let i = 0; i < data.length; i++, offset += 2) {
+                        const s = Math.max(-1, Math.min(1, data[i]));
+                        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+                    }
+                } else {
+                    const channels = [];
+                    for (let i = 0; i < numChannels; i++) channels.push(buffer.getChannelData(i));
+                    let offset = 44;
+                    for (let i = 0; i < numFrames; i++) {
+                        for (let j = 0; j < numChannels; j++) {
+                            const s = Math.max(-1, Math.min(1, channels[j][i]));
+                            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+                            offset += 2;
+                        }
+                    }
+                }
+                return new Blob([view], { type: 'audio/wav' });
+            }
+        });
+    </script>
+</body>
+</html>
